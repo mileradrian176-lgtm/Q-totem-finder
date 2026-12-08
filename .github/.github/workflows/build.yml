@@ -1,0 +1,208 @@
+package com.qtotemfinder;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v1.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.LiteralText;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.Properties;
+import java.util.UUID;
+
+import static net.minecraft.server.command.CommandManager.*;
+
+public class QTotemFinder implements ModInitializer {
+
+    private static final String TAG = "[Q Totem Finder] ";
+
+    private static final Path DATA_PATH =
+        FabricLoader.getInstance().getConfigDir()
+        .resolve("q-totem-finder-data.properties");
+
+    private static final Properties DATA = new Properties();
+
+    private static final int TOTEM_INTERVAL = 100;
+    private static final int ELYTRA_INTERVAL = 200;
+    private static final int FIREWORKS = 5;
+
+    @Override
+    public void onInitialize() {
+
+        loadData();
+
+        // Count kills by players, including PvP kills.
+        ServerEntityCombatEvents.AFTER_KILLED_OTHER_ENTITY.register(
+            (world, killer, victim) -> {
+                if (killer instanceof ServerPlayerEntity
+                    && victim instanceof LivingEntity) {
+
+                    recordKills((ServerPlayerEntity) killer, 1, false);
+                }
+            }
+        );
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, dedicated) ->
+            dispatcher.register(
+                literal("qtotem")
+                    .requires(source -> source.hasPermissionLevel(2))
+
+                    .then(literal("count").executes(context -> {
+                        ServerPlayerEntity player =
+                            context.getSource().getPlayer();
+
+                        player.sendMessage(
+                            new LiteralText(TAG + "Kills: " +
+                                getKills(player.getUuid())),
+                            false
+                        );
+                        return 1;
+                    }))
+
+                    .then(literal("reset").executes(context -> {
+                        ServerPlayerEntity player =
+                            context.getSource().getPlayer();
+
+                        DATA.setProperty(
+                            player.getUuidAsString(), "0"
+                        );
+
+                        saveData();
+
+                        player.sendMessage(
+                            new LiteralText(TAG + "Counter reset!"),
+                            false
+                        );
+                        return 1;
+                    }))
+
+                    .then(literal("test")
+                        .then(argument("kills",
+                            IntegerArgumentType.integer(1, 10000))
+                            .executes(context -> {
+
+                                ServerPlayerEntity player =
+                                    context.getSource().getPlayer();
+
+                                int amount =
+                                    IntegerArgumentType.getInteger(
+                                        context, "kills"
+                                    );
+
+                                recordKills(player, amount, true);
+
+                                player.sendMessage(
+                                    new LiteralText(TAG +
+                                        "Simulated " + amount + " kills!"),
+                                    false
+                                );
+
+                                return 1;
+                            })
+                        )
+                    )
+            )
+        );
+    }
+
+    private static void recordKills(
+        ServerPlayerEntity player,
+        int amount,
+        boolean testing
+    ) {
+        int oldCount = getKills(player.getUuid());
+        int newCount = oldCount + amount;
+
+        DATA.setProperty(
+            player.getUuidAsString(),
+            Integer.toString(newCount)
+        );
+
+        saveData();
+
+        for (int i = oldCount + 1; i <= newCount; i++) {
+
+            if (testing && i % 5 == 0) {
+
+                give(player, new ItemStack(Items.ELYTRA));
+                give(player, new ItemStack(
+                    Items.FIREWORK_ROCKET, FIREWORKS
+                ));
+
+                player.sendMessage(
+                    new LiteralText(TAG +
+                        "TEST REWARD: Elytra + 5 Rockets!"),
+                    false
+                );
+
+            } else if (!testing && i % ELYTRA_INTERVAL == 0) {
+
+                give(player, new ItemStack(Items.ELYTRA));
+                give(player, new ItemStack(
+                    Items.FIREWORK_ROCKET, FIREWORKS
+                ));
+
+            } else if (!testing &&
+                i % TOTEM_INTERVAL == TOTEM_INTERVAL / 2) {
+
+                give(player, new ItemStack(
+                    Items.TOTEM_OF_UNDYING
+                ));
+            }
+        }
+
+        player.sendMessage(
+            new LiteralText(TAG + "Total kills: " + newCount),
+            true
+        );
+    }
+
+    private static void give(
+        ServerPlayerEntity player,
+        ItemStack stack
+    ) {
+        if (!player.getInventory().insertStack(stack)) {
+            player.dropItem(stack, false);
+        }
+    }
+
+    private static int getKills(UUID uuid) {
+        try {
+            return Integer.parseInt(
+                DATA.getProperty(uuid.toString(), "0")
+            );
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static void loadData() {
+        try {
+            Files.createDirectories(DATA_PATH.getParent());
+
+            if (Files.exists(DATA_PATH)) {
+                try (InputStream in =
+                    Files.newInputStream(DATA_PATH)) {
+                    DATA.load(in);
+                }
+            }
+        } catch (IOException e) {
+            System.err.println(TAG + "Could not load data: " + e);
+        }
+    }
+
+    private static void saveData() {
+        try (OutputStream out =
+            Files.newOutputStream(DATA_PATH)) {
+            DATA.store(out, "Q Totem Finder kill counts");
+        } catch (IOException e) {
+            System.err.println(TAG + "Could not save data: " + e);
+        }
+    }
+}
