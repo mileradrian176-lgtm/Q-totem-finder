@@ -5,17 +5,14 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v1.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.LiteralText;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.*;
+import java.nio.file.*;
 import java.util.Properties;
 import java.util.UUID;
 
@@ -26,16 +23,16 @@ public class QTotemFinder implements ModInitializer {
 
     private static final String TAG = "[Q Totem Finder] ";
 
-    private static final Path CONFIG_PATH =
-            FabricLoader.getInstance().getConfigDir()
-                    .resolve("q-totem-finder.properties");
-
     private static final Path DATA_PATH =
-            FabricLoader.getInstance().getConfigDir()
-                    .resolve("q-totem-finder-data.properties");
+        FabricLoader.getInstance().getConfigDir()
+        .resolve("q-totem-finder-data.properties");
 
-    private static final Properties CONFIG = new Properties();
+    private static final Path CONFIG_PATH =
+        FabricLoader.getInstance().getConfigDir()
+        .resolve("q-totem-finder.properties");
+
     private static final Properties DATA = new Properties();
+    private static final Properties CONFIG = new Properties();
 
     private static int totemInterval = 100;
     private static int elytraInterval = 200;
@@ -48,127 +45,138 @@ public class QTotemFinder implements ModInitializer {
         loadConfig();
         loadData();
 
-        // Count player-attributed mob kills
         ServerEntityCombatEvents.AFTER_KILLED_OTHER_ENTITY.register(
-                (world, entity, killedEntity) -> {
-                    if (entity instanceof ServerPlayerEntity
-                            && killedEntity instanceof LivingEntity) {
-                        recordKills((ServerPlayerEntity) entity, 1);
-                    }
+            (world, player, killed) -> {
+                if (player instanceof ServerPlayerEntity
+                    && killed instanceof MobEntity) {
+
+                    recordKills((ServerPlayerEntity) player, 1);
                 }
+            }
         );
 
-        // Commands
-        CommandRegistrationCallback.EVENT.register((dispatcher, dedicated) ->
-                dispatcher.register(
-                        literal("qtotem")
-                                .requires(source -> source.hasPermissionLevel(2))
+        CommandRegistrationCallback.EVENT.register(
+            (dispatcher, dedicated) -> dispatcher.register(
+                literal("qtotem")
+                    .requires(source -> source.hasPermissionLevel(2))
 
-                                .then(literal("test")
-                                        .then(argument("kills",
-                                                IntegerArgumentType.integer(1, 10000))
-                                                .executes(context -> {
-                                                    ServerPlayerEntity player =
-                                                            context.getSource().getPlayer();
+                    .then(literal("test")
+                        .then(argument("kills",
+                            IntegerArgumentType.integer(1, 10000))
+                            .executes(context -> {
 
-                                                    int amount =
-                                                            IntegerArgumentType.getInteger(
-                                                                    context, "kills");
+                                ServerPlayerEntity player =
+                                    context.getSource().getPlayer();
 
-                                                    recordKills(player, amount);
+                                int amount =
+                                    IntegerArgumentType.getInteger(
+                                        context, "kills");
 
-                                                    context.getSource().sendFeedback(
-                                                            new LiteralText(TAG +
-                                                                    "Simulated " + amount +
-                                                                    " mob kills."), false);
+                                recordKills(player, amount);
 
-                                                    return 1;
-                                                })))
+                                return 1;
+                            })
+                        )
+                    )
 
-                                .then(literal("count").executes(context -> {
-                                    ServerPlayerEntity player =
-                                            context.getSource().getPlayer();
+                    .then(literal("count")
+                        .executes(context -> {
 
-                                    player.sendMessage(
-                                            new LiteralText(TAG +
-                                                    "Mob kills: " +
-                                                    getKills(player.getUuid())),
-                                            false);
+                            ServerPlayerEntity player =
+                                context.getSource().getPlayer();
 
-                                    return 1;
-                                }))
+                            player.sendMessage(
+                                new LiteralText(TAG +
+                                    "Mob kills: " +
+                                    getKills(player.getUuid())),
+                                false
+                            );
 
-                                .then(literal("reset").executes(context -> {
-                                    ServerPlayerEntity player =
-                                            context.getSource().getPlayer();
+                            return 1;
+                        })
+                    )
 
-                                    DATA.setProperty(
-                                            player.getUuidAsString(), "0");
+                    .then(literal("reset")
+                        .executes(context -> {
 
-                                    saveData();
+                            ServerPlayerEntity player =
+                                context.getSource().getPlayer();
 
-                                    player.sendMessage(
-                                            new LiteralText(TAG +
-                                                    "Your kill counter was reset."),
-                                            false);
+                            DATA.setProperty(
+                                player.getUuidAsString(), "0");
 
-                                    return 1;
-                                }))
-                )
+                            saveData();
+
+                            player.sendMessage(
+                                new LiteralText(TAG +
+                                    "Your counter was reset."),
+                                false
+                            );
+
+                            return 1;
+                        })
+                    )
+            )
         );
     }
 
-    private static void recordKills(ServerPlayerEntity player, int amount) {
+    private static void recordKills(
+        ServerPlayerEntity player, int amount) {
 
         int oldCount = getKills(player.getUuid());
         int newCount = oldCount + amount;
 
         DATA.setProperty(
-                player.getUuidAsString(),
-                Integer.toString(newCount));
+            player.getUuidAsString(),
+            Integer.toString(newCount)
+        );
 
         saveData();
 
         for (int milestone = oldCount + 1;
              milestone <= newCount; milestone++) {
 
-            int currentElytraInterval =
-                    testMode ? 5 : elytraInterval;
+            int interval = testMode ? 5 : elytraInterval;
 
-            // Elytra reward
-            if (milestone % currentElytraInterval == 0) {
+            if (milestone % interval == 0) {
 
-                give(player, new ItemStack(Items.ELYTRA, 1));
+                give(player, new ItemStack(Items.ELYTRA));
 
                 give(player, new ItemStack(
-                        Items.FIREWORK_ROCKET, fireworks));
+                    Items.FIREWORK_ROCKET, fireworks));
 
                 player.sendMessage(
-                        new LiteralText(TAG + milestone +
-                                " kills! You earned an Elytra and " +
-                                fireworks + " Firework Rockets."),
-                        false);
-            }
+                    new LiteralText(TAG +
+                        milestone +
+                        " kills! You earned an Elytra and " +
+                        fireworks + " rockets!"),
+                    false
+                );
 
-            // Totem reward
-            if (milestone % totemInterval == totemInterval / 2) {
+            } else if (milestone % totemInterval ==
+                       totemInterval / 2) {
 
                 give(player, new ItemStack(
-                        Items.TOTEM_OF_UNDYING, 1));
+                    Items.TOTEM_OF_UNDYING));
 
                 player.sendMessage(
-                        new LiteralText(TAG + milestone +
-                                " kills! You earned a Totem of Undying."),
-                        false);
+                    new LiteralText(TAG +
+                        milestone +
+                        " kills! You earned a Totem of Undying!"),
+                    false
+                );
             }
         }
 
         player.sendMessage(
-                new LiteralText(TAG + "Mob kills: " + newCount),
-                true);
+            new LiteralText(TAG +
+                "Mob kills: " + newCount),
+            true
+        );
     }
 
-    private static void give(ServerPlayerEntity player, ItemStack stack) {
+    private static void give(
+        ServerPlayerEntity player, ItemStack stack) {
 
         if (!player.getInventory().insertStack(stack)) {
             player.dropItem(stack, false);
@@ -176,56 +184,54 @@ public class QTotemFinder implements ModInitializer {
     }
 
     private static int getKills(UUID uuid) {
-
         try {
             return Integer.parseInt(
-                    DATA.getProperty(uuid.toString(), "0"));
-        } catch (NumberFormatException ignored) {
+                DATA.getProperty(uuid.toString(), "0"));
+        } catch (NumberFormatException e) {
             return 0;
         }
     }
 
     private static void loadConfig() {
-
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
 
             if (Files.exists(CONFIG_PATH)) {
                 try (InputStream in =
-                             Files.newInputStream(CONFIG_PATH)) {
+                    Files.newInputStream(CONFIG_PATH)) {
                     CONFIG.load(in);
                 }
             }
 
             totemInterval = Math.max(2,
-                    Integer.parseInt(
-                            CONFIG.getProperty("totem_interval", "100")));
+                Integer.parseInt(
+                    CONFIG.getProperty("totem_interval", "100")));
 
             elytraInterval = Math.max(1,
-                    Integer.parseInt(
-                            CONFIG.getProperty("elytra_interval", "200")));
+                Integer.parseInt(
+                    CONFIG.getProperty("elytra_interval", "200")));
 
             fireworks = Math.max(0,
-                    Integer.parseInt(
-                            CONFIG.getProperty("fireworks_per_elytra", "5")));
+                Integer.parseInt(
+                    CONFIG.getProperty("fireworks_per_elytra", "5")));
 
             testMode = Boolean.parseBoolean(
-                    CONFIG.getProperty("test_mode", "false"));
+                CONFIG.getProperty("test_mode", "false"));
 
             CONFIG.setProperty("totem_interval",
-                    Integer.toString(totemInterval));
+                Integer.toString(totemInterval));
 
             CONFIG.setProperty("elytra_interval",
-                    Integer.toString(elytraInterval));
+                Integer.toString(elytraInterval));
 
             CONFIG.setProperty("fireworks_per_elytra",
-                    Integer.toString(fireworks));
+                Integer.toString(fireworks));
 
             CONFIG.setProperty("test_mode",
-                    Boolean.toString(testMode));
+                Boolean.toString(testMode));
 
             try (OutputStream out =
-                         Files.newOutputStream(CONFIG_PATH)) {
+                Files.newOutputStream(CONFIG_PATH)) {
                 CONFIG.store(out, "Q Totem Finder settings");
             }
 
@@ -235,13 +241,12 @@ public class QTotemFinder implements ModInitializer {
     }
 
     private static void loadData() {
-
         try {
             Files.createDirectories(DATA_PATH.getParent());
 
             if (Files.exists(DATA_PATH)) {
                 try (InputStream in =
-                             Files.newInputStream(DATA_PATH)) {
+                    Files.newInputStream(DATA_PATH)) {
                     DATA.load(in);
                 }
             }
@@ -252,9 +257,8 @@ public class QTotemFinder implements ModInitializer {
     }
 
     private static void saveData() {
-
         try (OutputStream out =
-                     Files.newOutputStream(DATA_PATH)) {
+            Files.newOutputStream(DATA_PATH)) {
 
             DATA.store(out, "Q Totem Finder player kill counts");
 
