@@ -1,0 +1,333 @@
+name: Build Q Totem Finder 0.0.2-beta
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Java 16
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '16'
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '7.3.3'
+
+      - name: Create mod project
+        run: |
+          mkdir -p src/main/java/com/qtotemfinder
+          mkdir -p src/main/resources
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'Q-Totem-Finder'
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2G
+          minecraft_version=1.17.1
+          yarn_mappings=1.17.1+build.65
+          loader_version=0.11.6
+          fabric_version=0.46.1+1.17
+          mod_version=0.0.2-beta
+          maven_group=com.qtotemfinder
+          archives_base_name=q-totem-finder
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'fabric-loom' version '0.10-SNAPSHOT'
+              id 'maven-publish'
+          }
+
+          version = project.mod_version
+          group = project.maven_group
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              minecraft "com.mojang:minecraft:${project.minecraft_version}"
+              mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+              modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+              modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+          }
+
+          processResources {
+              inputs.property "version", project.version
+              filesMatching("fabric.mod.json") {
+                  expand "version": project.version
+              }
+          }
+
+          tasks.withType(JavaCompile).configureEach {
+              it.options.release = 16
+          }
+
+          java {
+              sourceCompatibility = JavaVersion.VERSION_16
+              targetCompatibility = JavaVersion.VERSION_16
+              withSourcesJar()
+          }
+          EOF
+
+          cat > src/main/resources/fabric.mod.json <<'EOF'
+          {
+            "schemaVersion": 1,
+            "id": "qtotemfinder",
+            "version": "${version}",
+            "name": "Q Totem Finder",
+            "description": "Earn Totems and Elytra by defeating mobs.",
+            "authors": ["Q Totem Finder"],
+            "environment": "*",
+            "entrypoints": {
+              "main": [
+                "com.qtotemfinder.QTotemFinder"
+              ]
+            },
+            "depends": {
+              "fabricloader": ">=0.11.6",
+              "fabric": "*",
+              "minecraft": "1.17.1",
+              "java": ">=16"
+            }
+          }
+          EOF
+
+          cat > src/main/java/com/qtotemfinder/QTotemFinder.java <<'EOF'
+          package com.qtotemfinder;
+
+          import net.fabricmc.api.ModInitializer;
+          import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+          import net.fabricmc.fabric.api.command.v1.CommandRegistrationCallback;
+          import net.fabricmc.loader.api.FabricLoader;
+          import net.minecraft.entity.LivingEntity;
+          import net.minecraft.entity.player.PlayerEntity;
+          import net.minecraft.server.network.ServerPlayerEntity;
+          import net.minecraft.item.ItemStack;
+          import net.minecraft.item.Items;
+          import net.minecraft.text.LiteralText;
+          import net.minecraft.util.Identifier;
+          import net.minecraft.util.registry.Registry;
+          import net.minecraft.server.command.CommandManager;
+          import net.minecraft.command.argument.IntegerArgumentType;
+
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Properties;
+          import java.util.UUID;
+          import java.util.Map;
+          import java.util.HashMap;
+          import java.util.Set;
+          import java.util.HashSet;
+
+          public class QTotemFinder implements ModInitializer {
+
+              private static final Map<UUID, Integer> KILLS = new HashMap<>();
+              private static final Set<UUID> TEST_MODE = new HashSet<>();
+              private static final Properties DATA = new Properties();
+
+              private static final Path DATA_FILE =
+                  FabricLoader.getInstance().getConfigDir().resolve("qtotemfinder.properties");
+
+              @Override
+              public void onInitialize() {
+                  loadData();
+
+                  ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+                      if (!(entity.getAttacker() instanceof ServerPlayerEntity)) {
+                          return;
+                      }
+
+                      if (entity instanceof PlayerEntity) {
+                          return;
+                      }
+
+                      ServerPlayerEntity player =
+                          (ServerPlayerEntity) entity.getAttacker();
+
+                      UUID uuid = player.getUuid();
+                      int kills = KILLS.getOrDefault(uuid, 0) + 1;
+
+                      KILLS.put(uuid, kills);
+                      saveData();
+
+                      player.sendMessage(
+                          new LiteralText("Mob kills: " + kills),
+                          false
+                      );
+
+                      if (TEST_MODE.contains(uuid) && kills % 5 == 0) {
+                          giveElytraReward(player);
+                      } else if (kills % 200 == 0) {
+                          giveElytraReward(player);
+                      } else if (kills % 100 == 50) {
+                          giveTotem(player);
+                      }
+                  });
+
+                  CommandRegistrationCallback.EVENT.register((dispatcher, dedicated) -> {
+                      dispatcher.register(
+                          CommandManager.literal("qtotem")
+                              .then(CommandManager.literal("count")
+                                  .executes(context -> {
+                                      ServerPlayerEntity player =
+                                          context.getSource().getPlayer();
+
+                                      int kills = KILLS.getOrDefault(
+                                          player.getUuid(), 0
+                                      );
+
+                                      context.getSource().sendFeedback(
+                                          new LiteralText("Your mob kills: " + kills),
+                                          false
+                                      );
+
+                                      return 1;
+                                  })
+                              )
+                              .then(CommandManager.literal("test")
+                                  .then(CommandManager.argument(
+                                      "kills",
+                                      IntegerArgumentType.integer(0)
+                                  ).executes(context -> {
+                                      ServerPlayerEntity player =
+                                          context.getSource().getPlayer();
+
+                                      int kills = IntegerArgumentType.getInteger(
+                                          context, "kills"
+                                      );
+
+                                      KILLS.put(player.getUuid(), kills);
+                                      TEST_MODE.add(player.getUuid());
+                                      saveData();
+
+                                      context.getSource().sendFeedback(
+                                          new LiteralText(
+                                              "Test mode enabled. Kill count set to " + kills
+                                          ),
+                                          false
+                                      );
+
+                                      return 1;
+                                  }))
+                              )
+                              .then(CommandManager.literal("reset")
+                                  .executes(context -> {
+                                      ServerPlayerEntity player =
+                                          context.getSource().getPlayer();
+
+                                      KILLS.remove(player.getUuid());
+                                      TEST_MODE.remove(player.getUuid());
+                                      saveData();
+
+                                      context.getSource().sendFeedback(
+                                          new LiteralText("Your kill counter has been reset."),
+                                          false
+                                      );
+
+                                      return 1;
+                                  })
+                              )
+                      );
+                  });
+              }
+
+              private static void giveTotem(ServerPlayerEntity player) {
+                  player.getInventory().insertStack(
+                      new ItemStack(Items.TOTEM_OF_UNDYING)
+                  );
+
+                  player.sendMessage(
+                      new LiteralText("Reward: You earned a Totem of Undying!"),
+                      false
+                  );
+              }
+
+              private static void giveElytraReward(ServerPlayerEntity player) {
+                  player.getInventory().insertStack(
+                      new ItemStack(Items.ELYTRA)
+                  );
+
+                  player.getInventory().insertStack(
+                      new ItemStack(Items.FIREWORK_ROCKET, 5)
+                  );
+
+                  player.sendMessage(
+                      new LiteralText("Reward: Elytra and 5 Firework Rockets!"),
+                      false
+                  );
+              }
+
+              private static void loadData() {
+                  try {
+                      if (Files.exists(DATA_FILE)) {
+                          DATA.load(Files.newInputStream(DATA_FILE));
+
+                          for (String key : DATA.stringPropertyNames()) {
+                              try {
+                                  KILLS.put(
+                                      UUID.fromString(key),
+                                      Integer.parseInt(DATA.getProperty(key))
+                                  );
+                              } catch (Exception ignored) {
+                              }
+                          }
+                      }
+                  } catch (Exception e) {
+                      System.err.println("Q Totem Finder: Could not load saved data.");
+                      e.printStackTrace();
+                  }
+              }
+
+              private static void saveData() {
+                  try {
+                      DATA.clear();
+
+                      for (Map.Entry<UUID, Integer> entry : KILLS.entrySet()) {
+                          DATA.setProperty(
+                              entry.getKey().toString(),
+                              String.valueOf(entry.getValue())
+                          );
+                      }
+
+                      Files.createDirectories(DATA_FILE.getParent());
+
+                      try (java.io.OutputStream output =
+                               Files.newOutputStream(DATA_FILE)) {
+                          DATA.store(output, "Q Totem Finder kill counters");
+                      }
+                  } catch (Exception e) {
+                      System.err.println("Q Totem Finder: Could not save data.");
+                      e.printStackTrace();
+                  }
+              }
+          }
+          EOF
+
+      - name: Build mod
+        run: gradle clean build
+
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: Q-Totem-Finder-0.0.2-beta
+          path: build/libs/*.jar
+          if-no-files-found: error
