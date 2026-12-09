@@ -12,16 +12,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Java 16
+      - name: Set up Java 16
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '16'
+          java-version: 16
 
-      - name: Install Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
-          gradle-version: '7.3.3'
+          gradle-version: 7.3.3
 
       - name: Create project files
         run: |
@@ -32,13 +32,13 @@ jobs:
           pluginManagement {
               repositories {
                   maven {
+                      name = 'Fabric'
                       url = 'https://maven.fabricmc.net/'
                   }
                   gradlePluginPortal()
                   mavenCentral()
               }
           }
-
           rootProject.name = 'Q-Totem-Finder'
           EOF
 
@@ -56,11 +56,12 @@ jobs:
           cat > build.gradle <<'EOF'
           plugins {
               id 'fabric-loom' version '0.10-SNAPSHOT'
-              id 'maven-publish'
           }
 
           version = project.mod_version
           group = project.maven_group
+
+          archivesBaseName = project.archives_base_name
 
           repositories {
               mavenCentral()
@@ -82,13 +83,7 @@ jobs:
           }
 
           tasks.withType(JavaCompile).configureEach {
-              it.options.release = 16
-          }
-
-          java {
-              sourceCompatibility = JavaVersion.VERSION_16
-              targetCompatibility = JavaVersion.VERSION_16
-              withSourcesJar()
+              options.release = 16
           }
           EOF
 
@@ -98,7 +93,7 @@ jobs:
             "id": "qtotemfinder",
             "version": "${version}",
             "name": "Q Totem Finder",
-            "description": "Earn Totems and Elytra by defeating mobs.",
+            "description": "Earn Totems and Elytras by defeating mobs.",
             "authors": ["Q Totem Finder"],
             "environment": "*",
             "entrypoints": {
@@ -108,7 +103,7 @@ jobs:
             },
             "depends": {
               "fabricloader": ">=0.11.6",
-              "fabric": "*",
+              "fabric": ">=0.46.1+1.17",
               "minecraft": "1.17.1",
               "java": ">=16"
             }
@@ -118,42 +113,41 @@ jobs:
           cat > src/main/java/com/qtotemfinder/QTotemFinder.java <<'EOF'
           package com.qtotemfinder;
 
+          import com.mojang.brigadier.arguments.IntegerArgumentType;
           import net.fabricmc.api.ModInitializer;
-          import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents;
           import net.fabricmc.fabric.api.command.v1.CommandRegistrationCallback;
-          import net.fabricmc.loader.api.FabricLoader;
-
-          import net.minecraft.entity.player.PlayerEntity;
-          import net.minecraft.server.network.ServerPlayerEntity;
+          import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents;
+          import net.minecraft.entity.mob.MobEntity;
           import net.minecraft.item.ItemStack;
           import net.minecraft.item.Items;
+          import net.minecraft.server.MinecraftServer;
+          import net.minecraft.server.network.ServerPlayerEntity;
           import net.minecraft.text.LiteralText;
-          import net.minecraft.server.command.CommandManager;
 
-          import com.mojang.brigadier.arguments.IntegerArgumentType;
-
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.lang.reflect.Method;
           import java.nio.file.Files;
           import java.nio.file.Path;
+          import java.util.HashMap;
+          import java.util.Map;
           import java.util.Properties;
           import java.util.UUID;
-          import java.util.Map;
-          import java.util.HashMap;
-          import java.util.Set;
-          import java.util.HashSet;
+
+          import static net.minecraft.server.command.CommandManager.argument;
+          import static net.minecraft.server.command.CommandManager.literal;
 
           public class QTotemFinder implements ModInitializer {
 
-              private static final Map<UUID, Integer> KILLS = new HashMap<>();
-              private static final Set<UUID> TEST_MODE = new HashSet<>();
+              private static final Map<UUID, Integer> SAVED_KILLS = new HashMap<>();
+              private static final Map<UUID, Integer> TEST_KILLS = new HashMap<>();
 
-              private static final Path DATA_FILE =
-                  FabricLoader.getInstance()
-                      .getConfigDir()
-                      .resolve("qtotemfinder.properties");
+              private static MinecraftServer activeServer;
+              private static boolean lastLanState = false;
 
               @Override
               public void onInitialize() {
-                  loadData();
 
                   ServerEntityCombatEvents.AFTER_KILLED_OTHER_ENTITY.register(
                       (world, entity, killedEntity) -> {
@@ -162,31 +156,69 @@ jobs:
                               return;
                           }
 
-                          if (killedEntity instanceof PlayerEntity) {
+                          if (!(killedEntity instanceof MobEntity)) {
                               return;
                           }
 
-                          ServerPlayerEntity player =
-                              (ServerPlayerEntity) entity;
+                          ServerPlayerEntity player = (ServerPlayerEntity) entity;
+                          MinecraftServer server = player.getServer();
+
+                          if (server == null) {
+                              return;
+                          }
+
+                          prepareServer(server);
+                          updateLanState(server);
 
                           UUID uuid = player.getUuid();
 
-                          int kills = KILLS.getOrDefault(uuid, 0) + 1;
+                          if (isLanOpen(server)) {
 
-                          KILLS.put(uuid, kills);
-                          saveData();
+                              int kills = TEST_KILLS.getOrDefault(uuid, 0) + 1;
+                              TEST_KILLS.put(uuid, kills);
+
+                              player.sendMessage(
+                                  new LiteralText("Test kills: " + kills),
+                                  true
+                              );
+
+                              if (kills % 5 == 0) {
+                                  giveElytraReward(player);
+                                  player.sendMessage(
+                                      new LiteralText("Test reward: Elytra + 5 Firework Rockets!"),
+                                      false
+                                  );
+                              }
+
+                              return;
+                          }
+
+                          int kills = SAVED_KILLS.getOrDefault(uuid, 0) + 1;
+                          SAVED_KILLS.put(uuid, kills);
+
+                          saveCounts(server);
 
                           player.sendMessage(
                               new LiteralText("Mob kills: " + kills),
-                              false
+                              true
                           );
 
-                          if (TEST_MODE.contains(uuid) && kills % 5 == 0) {
+                          if (kills % 100 == 50) {
+                              player.giveItemStack(new ItemStack(Items.TOTEM_OF_UNDYING));
+
+                              player.sendMessage(
+                                  new LiteralText("Reward: Totem of Undying!"),
+                                  false
+                              );
+                          }
+
+                          if (kills % 200 == 0) {
                               giveElytraReward(player);
-                          } else if (kills % 200 == 0) {
-                              giveElytraReward(player);
-                          } else if (kills % 100 == 50) {
-                              giveTotem(player);
+
+                              player.sendMessage(
+                                  new LiteralText("Reward: Elytra + 5 Firework Rockets!"),
+                                  false
+                              );
                           }
                       }
                   );
@@ -195,183 +227,226 @@ jobs:
                       (dispatcher, dedicated) -> {
 
                           dispatcher.register(
-                              CommandManager.literal("qtotem")
+                              literal("qtotem")
 
-                                  .then(CommandManager.literal("count")
+                                  .then(literal("count")
                                       .executes(context -> {
 
                                           ServerPlayerEntity player =
                                               context.getSource().getPlayer();
 
-                                          int kills = KILLS.getOrDefault(
-                                              player.getUuid(), 0
-                                          );
+                                          MinecraftServer server =
+                                              context.getSource().getServer();
 
-                                          context.getSource().sendFeedback(
-                                              new LiteralText(
-                                                  "Your mob kills: " + kills
-                                              ),
-                                              false
-                                          );
+                                          prepareServer(server);
+                                          updateLanState(server);
+
+                                          UUID uuid = player.getUuid();
+
+                                          if (isLanOpen(server)) {
+                                              int count = TEST_KILLS.getOrDefault(uuid, 0);
+
+                                              context.getSource().sendFeedback(
+                                                  new LiteralText("LAN test kills: " + count),
+                                                  false
+                                              );
+                                          } else {
+                                              int count = SAVED_KILLS.getOrDefault(uuid, 0);
+
+                                              context.getSource().sendFeedback(
+                                                  new LiteralText("Saved mob kills: " + count),
+                                                  false
+                                              );
+                                          }
 
                                           return 1;
                                       })
                                   )
 
-                                  .then(CommandManager.literal("test")
-                                      .then(CommandManager.argument(
-                                          "kills",
-                                          IntegerArgumentType.integer(0)
-                                      ).executes(context -> {
+                                  .then(literal("reset")
+                                      .executes(context -> {
 
                                           ServerPlayerEntity player =
                                               context.getSource().getPlayer();
 
-                                          int kills =
-                                              IntegerArgumentType.getInteger(
+                                          MinecraftServer server =
+                                              context.getSource().getServer();
+
+                                          prepareServer(server);
+                                          updateLanState(server);
+
+                                          UUID uuid = player.getUuid();
+
+                                          if (isLanOpen(server)) {
+                                              TEST_KILLS.remove(uuid);
+
+                                              context.getSource().sendFeedback(
+                                                  new LiteralText("LAN test counter reset. Saved kills were not changed."),
+                                                  false
+                                              );
+                                          } else {
+                                              SAVED_KILLS.remove(uuid);
+                                              saveCounts(server);
+
+                                              context.getSource().sendFeedback(
+                                                  new LiteralText("Saved kill counter reset."),
+                                                  false
+                                              );
+                                          }
+
+                                          return 1;
+                                      })
+                                  )
+
+                                  .then(literal("test")
+                                      .requires(source -> isLanOpen(source.getServer()))
+                                      .then(argument("kills", IntegerArgumentType.integer(0))
+                                          .executes(context -> {
+
+                                              ServerPlayerEntity player =
+                                                  context.getSource().getPlayer();
+
+                                              MinecraftServer server =
+                                                  context.getSource().getServer();
+
+                                              prepareServer(server);
+                                              updateLanState(server);
+
+                                              if (!isLanOpen(server)) {
+                                                  context.getSource().sendError(
+                                                      new LiteralText("Test mode requires an open LAN world.")
+                                                  );
+                                                  return 0;
+                                              }
+
+                                              int kills = IntegerArgumentType.getInteger(
                                                   context, "kills"
                                               );
 
-                                          KILLS.put(player.getUuid(), kills);
-                                          TEST_MODE.add(player.getUuid());
+                                              TEST_KILLS.put(player.getUuid(), kills);
 
-                                          saveData();
+                                              context.getSource().sendFeedback(
+                                                  new LiteralText("Temporary test counter set to " + kills + ". Saved kills are untouched."),
+                                                  false
+                                              );
 
-                                          context.getSource().sendFeedback(
-                                              new LiteralText(
-                                                  "Test mode enabled. Kill count set to "
-                                                  + kills
-                                              ),
-                                              false
-                                          );
-
-                                          return 1;
-                                      }))
-                                  )
-
-                                  .then(CommandManager.literal("reset")
-                                      .executes(context -> {
-
-                                          ServerPlayerEntity player =
-                                              context.getSource().getPlayer();
-
-                                          KILLS.remove(player.getUuid());
-                                          TEST_MODE.remove(player.getUuid());
-
-                                          saveData();
-
-                                          context.getSource().sendFeedback(
-                                              new LiteralText(
-                                                  "Your kill counter has been reset."
-                                              ),
-                                              false
-                                          );
-
-                                          return 1;
-                                      })
+                                              return 1;
+                                          })
+                                      )
                                   )
                           );
                       }
                   );
               }
 
-              private static void giveTotem(ServerPlayerEntity player) {
-
-                  player.getInventory().insertStack(
-                      new ItemStack(Items.TOTEM_OF_UNDYING)
-                  );
-
-                  player.sendMessage(
-                      new LiteralText(
-                          "Reward: You earned a Totem of Undying!"
-                      ),
-                      false
-                  );
+              private static void giveElytraReward(ServerPlayerEntity player) {
+                  player.giveItemStack(new ItemStack(Items.ELYTRA));
+                  player.giveItemStack(new ItemStack(Items.FIREWORK_ROCKET, 5));
               }
 
-              private static void giveElytraReward(
-                  ServerPlayerEntity player
-              ) {
-
-                  player.getInventory().insertStack(
-                      new ItemStack(Items.ELYTRA)
-                  );
-
-                  player.getInventory().insertStack(
-                      new ItemStack(Items.FIREWORK_ROCKET, 5)
-                  );
-
-                  player.sendMessage(
-                      new LiteralText(
-                          "Reward: Elytra and 5 Firework Rockets!"
-                      ),
-                      false
-                  );
-              }
-
-              private static void loadData() {
+              private static boolean isLanOpen(MinecraftServer server) {
 
                   try {
-                      if (Files.exists(DATA_FILE)) {
-
-                          Properties data = new Properties();
-
-                          try (java.io.InputStream input =
-                                   Files.newInputStream(DATA_FILE)) {
-                              data.load(input);
-                          }
-
-                          for (String key : data.stringPropertyNames()) {
-                              try {
-                                  KILLS.put(
-                                      UUID.fromString(key),
-                                      Integer.parseInt(
-                                          data.getProperty(key)
-                                      )
-                                  );
-                              } catch (Exception ignored) {
-                              }
-                          }
-                      }
-
-                  } catch (Exception e) {
-                      System.err.println(
-                          "Q Totem Finder: Could not load saved data."
-                      );
-                      e.printStackTrace();
+                      Method method = server.getClass().getMethod("isPublished");
+                      Object result = method.invoke(server);
+                      return Boolean.TRUE.equals(result);
+                  } catch (Exception exception) {
+                      return false;
                   }
               }
 
-              private static void saveData() {
+              private static void prepareServer(MinecraftServer server) {
+
+                  if (activeServer == server) {
+                      return;
+                  }
+
+                  activeServer = server;
+
+                  SAVED_KILLS.clear();
+                  TEST_KILLS.clear();
+
+                  lastLanState = false;
+
+                  loadCounts(server);
+              }
+
+              private static void updateLanState(MinecraftServer server) {
+
+                  boolean currentLanState = isLanOpen(server);
+
+                  if (currentLanState != lastLanState) {
+                      TEST_KILLS.clear();
+                      lastLanState = currentLanState;
+                  }
+              }
+
+              private static Path getSaveFile(MinecraftServer server) {
+                  return server.getRunDirectory()
+                      .toPath()
+                      .resolve("config")
+                      .resolve("qtotemfinder.properties");
+              }
+
+              private static void loadCounts(MinecraftServer server) {
+
+                  Path file = getSaveFile(server);
+
+                  if (!Files.exists(file)) {
+                      return;
+                  }
+
+                  Properties properties = new Properties();
+
+                  try (InputStream input = Files.newInputStream(file)) {
+
+                      properties.load(input);
+
+                      for (String key : properties.stringPropertyNames()) {
+
+                          if (!key.startsWith("player.")) {
+                              continue;
+                          }
+
+                          try {
+                              UUID uuid = UUID.fromString(key.substring(7));
+                              int kills = Integer.parseInt(properties.getProperty(key));
+
+                              SAVED_KILLS.put(uuid, Math.max(0, kills));
+
+                          } catch (IllegalArgumentException ignored) {
+                              // Ignore invalid entries.
+                          }
+                      }
+
+                  } catch (IOException exception) {
+                      System.err.println("Q Totem Finder: Could not load kill counts.");
+                      exception.printStackTrace();
+                  }
+              }
+
+              private static void saveCounts(MinecraftServer server) {
+
+                  Path file = getSaveFile(server);
+                  Properties properties = new Properties();
+
+                  for (Map.Entry<UUID, Integer> entry : SAVED_KILLS.entrySet()) {
+                      properties.setProperty(
+                          "player." + entry.getKey(),
+                          String.valueOf(entry.getValue())
+                      );
+                  }
 
                   try {
-                      Properties data = new Properties();
+                      Files.createDirectories(file.getParent());
 
-                      for (Map.Entry<UUID, Integer> entry :
-                              KILLS.entrySet()) {
-
-                          data.setProperty(
-                              entry.getKey().toString(),
-                              String.valueOf(entry.getValue())
-                          );
+                      try (OutputStream output = Files.newOutputStream(file)) {
+                          properties.store(output, "Q Totem Finder saved kill counts");
                       }
 
-                      Files.createDirectories(DATA_FILE.getParent());
-
-                      try (java.io.OutputStream output =
-                               Files.newOutputStream(DATA_FILE)) {
-
-                          data.store(
-                              output,
-                              "Q Totem Finder kill counters"
-                          );
-                      }
-
-                  } catch (Exception e) {
-                      System.err.println(
-                          "Q Totem Finder: Could not save data."
-                      );
-                      e.printStackTrace();
+                  } catch (IOException exception) {
+                      System.err.println("Q Totem Finder: Could not save kill counts.");
+                      exception.printStackTrace();
                   }
               }
           }
@@ -385,4 +460,3 @@ jobs:
         with:
           name: Q-Totem-Finder-0.0.2-beta
           path: build/libs/*.jar
-          if-no-files-found: error
