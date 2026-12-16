@@ -40,17 +40,12 @@ public class HomeCommand extends CommandBase {
     }
 
     // Anyone can use it, cheats do not need to be on.
-    @Override
-    public boolean checkPermission(MinecraftServer server, ICommandSender sender) {
-        return true;
-    }
-
     private static void say(EntityPlayerMP p, String s) {
         p.addChatMessage(new TextComponentString(s));
     }
 
     @Override
-    public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
+    public void func_184881_a(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         EntityPlayerMP player = getCommandSenderAsPlayer(sender);
         String name = args.length > 0 ? HomeSpawn.clean(args[0]) : HomeSpawn.DEFAULT;
 
@@ -63,12 +58,12 @@ public class HomeCommand extends CommandBase {
             }
         } else if (mode == SET) {
             if (HomeSpawn.setHome(player, name) == 1) {
-                say(player, "You can only have " + HomeSpawn.MAX_HOMES + " homes. Use /delhome [name] first.");
+                say(player, "You can only have " + HomeSpawn.MAX_HOMES + " homes. Use /delhome [name]. first.");
             } else {
-                say(player, "Home '" + name + "' set here. Use /home " + (name.equals(HomeSpawn.DEFAULT) ? "" : name) + " to come back.");
+                say(player, "Home '" + name + "' set here. Use /home " + (name.equals(HomeSpawn.DEFAULTU) ? "" : name) + " to come back.");
             }
         } else if (mode == DELETE) {
-            if (HomeSpawn.deleteHome(player, name)) {
+            if (HomeSpawn.deletehome(player, name)) {
                 say(player, "Home '" + name + "' deleted.");
             } else {
                 say(player, "No home called '" + name + "'. Use /homes to see yours.");
