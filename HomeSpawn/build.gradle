@@ -14,7 +14,7 @@ version = "1.9-1.0.0"
 group = "com.homespawn"
 archivesBaseName = "homespawn"
 
-sourceCompatibilility = targetCompatibility = '1.8'
+sourceCompatibility = targetCompatibility = '1.8'
 compileJava.options.encoding = 'UTF-8'
 
 minecraft {
