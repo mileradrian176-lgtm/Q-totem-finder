@@ -16,7 +16,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.PlayerEvent;
 
 @Mod(modid = "homespawn", name = "Home Spawn", version = "1.1.0",
-        acceptedMinecraftVersions = "[1.9]", acceptableRemoteVersions = "*")
+        acceptedMinecraftVersions = "[1.11]", acceptableRemoteVersions = "*")
 public class HomeSpawn {
 
     static final String DEFAULT = "home";
