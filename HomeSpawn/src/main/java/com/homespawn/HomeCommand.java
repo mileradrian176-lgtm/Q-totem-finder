@@ -37,7 +37,7 @@ public class HomeCommand extends CommandBase {
     }
 
     @Override
-    public void func_184881_a(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
+    public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         EntityPlayerMP player = getCommandSenderAsPlayer(sender);
         String name = args.length > 0 ? HomeSpawn.clean(args[0]) : HomeSpawn.DEFAULT;
 
