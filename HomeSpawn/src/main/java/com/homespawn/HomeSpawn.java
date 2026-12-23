@@ -15,8 +15,8 @@ import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.PlayerEvent;
 
-@Mod(modid = "homespawn", name = "Home Spawn", version = "1.1.0",
-        acceptedMinecraftVersions = "[1.11]", acceptableRemoteVersions = "*")
+@Mod(modid = "homespawn", name = "Home Spawn", version = "1.11.1-1.0.0",
+        acceptedMinecraftVersions = "[1.11.1]", acceptableRemoteVersions = "*")
 public class HomeSpawn {
 
     static final String DEFAULT = "home";
@@ -36,7 +36,6 @@ public class HomeSpawn {
         event.registerServerCommand(new HomeCommand(HomeCommand.LIST));
     }
 
-    // The player's own saved data. It is kept after death.
     private static NBTTagCompound persisted(EntityPlayer player) {
         NBTTagCompound data = player.getEntityData();
         if (!data.hasKey(EntityPlayer.PERSISTED_NBT_TAG)) {
@@ -58,7 +57,6 @@ public class HomeSpawn {
         return n.length() > 16 ? n.substring(0, 16) : n;
     }
 
-    // 0 = saved, 1 = too many homes
     static int setHome(EntityPlayer player, String name) {
         NBTTagCompound all = homes(player);
         if (!all.hasKey(name) && all.getKeySet().size() >= MAX_HOMES) return 1;
@@ -86,7 +84,6 @@ public class HomeSpawn {
         return names;
     }
 
-    // 0 = no such home, 1 = other dimension, 2 = teleported
     static int goHome(EntityPlayer player, String name) {
         NBTTagCompound all = homes(player);
         if (!all.hasKey(name)) return 0;
@@ -99,7 +96,6 @@ public class HomeSpawn {
         return 2;
     }
 
-    // After dying, if the player has no bed, send them to the default home instead of the world spawn.
     @SubscribeEvent
     public void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         EntityPlayer player = event.player;
