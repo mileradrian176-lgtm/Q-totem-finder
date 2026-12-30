@@ -1,64 +1,85 @@
 package com.homespawn;
 
 import java.util.List;
-import net.minecraft.command.CommandBase;
-import net.minecraft.command.CommandException;
-import net.minecraft.command.ICommandSender;
-import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.text.TextComponentString;
 
-public class HomeCommand extends CommandBase {
-    static final int SET = 0, GO = 1, DELETE = 2, LIST = 3;
-    private final int mode;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.command.CommandSource;
+import net.minecraft.command.Commands;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.text.StringTextComponent;
 
-    public HomeCommand(int mode) { this.mode = mode; }
+public final class HomeCommand {
+    private HomeCommand() {}
 
-    @Override
-    public String getCommandName() {
-        switch (mode) {
-            case SET: return "sethome";
-            case DELETE: return "delhome";
-            case LIST: return "homes";
-            default: return "home";
+    static void register(CommandDispatcher<CommandSource> dispatcher) {
+        dispatcher.register(Commands.literal("sethome")
+            .executes(ctx -> set(ctx.getSource(), HomeSpawn.DEFAULT))
+            .then(Commands.argument("name", StringArgumentType.word())
+                .executes(ctx -> set(ctx.getSource(), StringArgumentType.getString(ctx, "name")))));
+
+        dispatcher.register(Commands.literal("home")
+            .executes(ctx -> go(ctx.getSource(), HomeSpawn.DEFAULT))
+            .then(Commands.argument("name", StringArgumentType.word())
+                .executes(ctx -> go(ctx.getSource(), StringArgumentType.getString(ctx, "name")))));
+
+        dispatcher.register(Commands.literal("delhome")
+            .executes(ctx -> delete(ctx.getSource(), HomeSpawn.DEFAULT))
+            .then(Commands.argument("name", StringArgumentType.word())
+                .executes(ctx -> delete(ctx.getSource(), StringArgumentType.getString(ctx, "name")))));
+
+        dispatcher.register(Commands.literal("homes")
+            .executes(ctx -> list(ctx.getSource())));
+    }
+
+    private static PlayerEntity player(CommandSource source) {
+        Entity entity = source.getEntity();
+        if (!(entity instanceof PlayerEntity)) {
+            source.sendErrorMessage(new StringTextComponent("This command can only be used by a player."));
+            return null;
         }
+        return (PlayerEntity) entity;
     }
 
-    @Override
-    public String getCommandUsage(ICommandSender sender) {
-        return mode == LIST ? "/homes" : "/" + getCommandName() + " [name]";
-    }
-
-    @Override
-    public int getRequiredPermissionLevel() { return 0; }
-
-    private static void say(EntityPlayerMP p, String s) {
-        p.addChatMessage(new TextComponentString(s));
-    }
-
-    @Override
-    public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
-        EntityPlayerMP player = getCommandSenderAsPlayer(sender);
-        String name = args.length > 0 ? HomeSpawn.clean(args[0]) : HomeSpawn.DEFAULT;
-
-        if (mode == LIST) {
-            List<String> names = HomeSpawn.listHomes(player);
-            if (names.isEmpty()) say(player, "You have no homes yet. Use /sethome [name].");
-            else say(player, "Your homes: " + String.join(", ", names));
-        } else if (mode == SET) {
-            if (HomeSpawn.setHome(player, name) == 1) {
-                say(player, "You can only have " + HomeSpawn.MAX_HOMES + " homes. Use /delhome [name] first.");
-            } else {
-                say(player, "Home '" + name + "' set here. Use /home " + (name.equals(HomeSpawn.DEFAULT) ? "" : name) + " to come back.");
-            }
-        } else if (mode == DELETE) {
-            if (HomeSpawn.deleteHome(player, name)) say(player, "Home '" + name + "' deleted.");
-            else say(player, "No home called '" + name + "'. Use /homes to see yours.");
+    private static int set(CommandSource source, String rawName) {
+        PlayerEntity p = player(source);
+        if (p == null) return 0;
+        String name = HomeSpawn.clean(rawName);
+        if (HomeSpawn.setHome(p, name) == 1) {
+            source.sendErrorMessage(new StringTextComponent("You can only have " + HomeSpawn.MAX_HOMES + " homes. Use /delhome [name] first."));
         } else {
-            int r = HomeSpawn.goHome(player, name);
-            if (r == 0) say(player, "No home called '" + name + "'. Use /homes to see yours, or /sethome first.");
-            else if (r == 1) say(player, "That home is in another dimension.");
-            else say(player, "Welcome to '" + name + "'.");
+            source.sendFeedback(new StringTextComponent("Home '" + name + "' set here."), false);
         }
+        return 1;
+    }
+
+    private static int go(CommandSource source, String rawName) {
+        PlayerEntity p = player(source);
+        if (p == null) return 0;
+        String name = HomeSpawn.clean(rawName);
+        int result = HomeSpawn.goHome(p, name);
+        if (result == 0) source.sendErrorMessage(new StringTextComponent("No home called '" + name + "'. Use /homes or /sethome first."));
+        else if (result == 1) source.sendErrorMessage(new StringTextComponent("That home is in another dimension."));
+        else source.sendFeedback(new StringTextComponent("Welcome to '" + name + "'."), false);
+        return result == 2 ? 1 : 0;
+    }
+
+    private static int delete(CommandSource source, String rawName) {
+        PlayerEntity p = player(source);
+        if (p == null) return 0;
+        String name = HomeSpawn.clean(rawName);
+        if (HomeSpawn.deleteHome(p, name)) source.sendFeedback(new StringTextComponent("Home '" + name + "' deleted."), false);
+        else source.sendErrorMessage(new StringTextComponent("No home called '" + name + "'. Use /homes to see yours."));
+        return 1;
+    }
+
+    private static int list(CommandSource source) {
+        PlayerEntity p = player(source);
+        if (p == null) return 0;
+        List<String> names = HomeSpawn.listHomes(p);
+        if (names.isEmpty()) source.sendFeedback(new StringTextComponent("You have no homes yet. Use /sethome [name]."), false);
+        else source.sendFeedback(new StringTextComponent("Your homes: " + String.join(", ", names)), false);
+        return 1;
     }
 }
