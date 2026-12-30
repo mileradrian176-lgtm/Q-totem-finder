@@ -12,7 +12,6 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.server.FMLServerStartingEvent;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 @Mod("homespawn")
 public class HomeSpawn {
@@ -22,7 +21,7 @@ public class HomeSpawn {
 
     public HomeSpawn() {
         MinecraftForge.EVENT_BUS.register(this);
-        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::registerCommands);
+        MinecraftForge.EVENT_BUS.addListener(this::registerCommands);
     }
 
     private void registerCommands(FMLServerStartingEvent event) {
@@ -44,12 +43,12 @@ public class HomeSpawn {
         CompoundNBT all = homes(player);
         if (!all.contains(name) && all.keySet().size() >= MAX_HOMES) return 1;
         CompoundNBT h = new CompoundNBT();
-        h.putDouble("x", player.getPosX());
-        h.putDouble("y", player.getPosY());
-        h.putDouble("z", player.getPosZ());
+        h.putDouble("x", player.posX);
+        h.putDouble("y", player.posY);
+        h.putDouble("z", player.posZ);
         h.putFloat("yaw", player.rotationYaw);
         h.putFloat("pitch", player.rotationPitch);
-        h.putString("dimension", player.world.getDimension().getType().getId().toString());
+        h.putString("dimension", Integer.toString(player.world.getDimension().getType().getId()));
         all.put(name, h);
         return 0;
     }
