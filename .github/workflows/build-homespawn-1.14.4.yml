@@ -24,7 +24,7 @@ jobs:
         run: |
           cat > build.gradle <<'EOF'
           buildscript {
-              repositories { maven { url = 'https://maven.minecraftforge.net' }; mavenCentral() }
+              repositories { mavenCentral(); maven { url = 'https://maven.minecraftforge.net' } }
               dependencies { classpath 'net.minecraftforge.gradle:ForgeGradle:3.0.197' }
           }
           apply plugin: 'net.minecraftforge.gradle'
@@ -77,7 +77,7 @@ jobs:
           PY
       - name: Build
         working-directory: HomeSpawn
-        run: gradle --no-daemon build --stacktrace
+        run: gradle --no-daemon --refresh-dependencies build --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: HomeSpawn-Minecraft-1.14.4
