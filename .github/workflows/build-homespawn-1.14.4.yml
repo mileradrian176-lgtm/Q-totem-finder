@@ -44,37 +44,6 @@ jobs:
           cat > settings.gradle <<'EOF'
           rootProject.name = 'HomeSpawn'
           EOF
-      - name: Port HomeSpawn APIs
-        working-directory: HomeSpawn
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('src/main/java/com/homespawn/HomeSpawn.java')
-          s=p.read_text()
-          s=s.replace('net.minecraft.entity.player.EntityPlayer;', 'net.minecraft.entity.player.PlayerEntity;')
-          s=s.replace('EntityPlayer player', 'PlayerEntity player')
-          s=s.replace('EntityPlayer.PERSISTED_NBT_TAG', 'PlayerEntity.PERSISTED_NBT_TAG')
-          s=s.replace('player.worldObj', 'player.world')
-          s=s.replace('player.addChatMessage(', 'player.sendMessage(')
-          s=s.replace('new TextComponentString("Sent to your home.")', 'new StringTextComponent("Sent to your home.")')
-          s=s.replace('net.minecraft.util.text.TextComponentString;', 'net.minecraft.util.text.StringTextComponent;')
-          s=s.replace('acceptedMinecraftVersions = "[1.11]"', 'acceptedMinecraftVersions = "[1.14.4]"')
-          s=s.replace('player.setPositionAndUpdate(', 'player.setPositionAndUpdate(')
-          p.write_text(s)
-          p=Path('src/main/java/com/homespawn/HomeCommand.java')
-          s=p.read_text()
-          s=s.replace('net.minecraft.entity.player.EntityPlayerMP;', 'net.minecraft.entity.player.ServerPlayerEntity;')
-          s=s.replace('net.minecraft.util.text.TextComponentString;', 'net.minecraft.util.text.StringTextComponent;')
-          s=s.replace('EntityPlayerMP', 'ServerPlayerEntity')
-          s=s.replace('TextComponentString', 'StringTextComponent')
-          s=s.replace('getCommandName()', 'getName()')
-          s=s.replace('getCommandUsage(ICommandSender sender)', 'getUsage(ICommandSource sender)')
-          s=s.replace('ICommandSender', 'ICommandSource')
-          s=s.replace('getRequiredPermissionLevel()', 'getPermissionLevel()')
-          s=s.replace('execute(MinecraftServer server, ICommandSource sender, String[] args)', 'execute(MinecraftServer server, ICommandSource sender, String[] args)')
-          s=s.replace('player.addChatMessage(new StringTextComponent(s));', 'player.sendMessage(new StringTextComponent(s));')
-          p.write_text(s)
-          PY
       - name: Build
         working-directory: HomeSpawn
         run: gradle --no-daemon --refresh-dependencies build --stacktrace
