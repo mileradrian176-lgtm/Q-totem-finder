@@ -70,7 +70,7 @@ public class HomeSpawn {
         CompoundNBT all = homes(player);
         if (!all.contains(name)) return 0;
         CompoundNBT h = all.getCompound(name);
-        if (!h.getString("dimension").equals(player.world.getDimension().getType().getId().toString())) return 1;
+        if (!h.getString("dimension").equals(Integer.toString(player.world.getDimension().getType().getId()))) return 1;
         player.fallDistance = 0;
         player.rotationYaw = h.getFloat("yaw");
         player.rotationPitch = h.getFloat("pitch");
