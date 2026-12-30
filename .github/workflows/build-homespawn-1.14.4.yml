@@ -1,0 +1,85 @@
+name: Build HomeSpawn for Minecraft 1.14.4
+on:
+  push:
+    paths:
+      - 'HomeSpawn/**'
+      - '.github/workflows/build-homespawn-1.14.4.yml'
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Install Gradle
+        run: |
+          curl -fsSLo /tmp/gradle.zip https://services.gradle.org/distributions/gradle-4.9-bin.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          echo "/tmp/gradle-4.9/bin" >> "$GITHUB_PATH"
+      - name: Configure Forge 1.14.4
+        working-directory: HomeSpawn
+        run: |
+          cat > build.gradle <<'EOF'
+          buildscript {
+              repositories { maven { url = 'https://maven.minecraftforge.net' }; mavenCentral() }
+              dependencies { classpath 'net.minecraftforge.gradle:ForgeGradle:3.0.197' }
+          }
+          apply plugin: 'net.minecraftforge.gradle'
+          version = '1.14.4-1.0.0'
+          group = 'com.homespawn'
+          archivesBaseName = 'homespawn'
+          sourceCompatibility = targetCompatibility = '1.8'
+          minecraft {
+              mappings channel: 'snapshot', version: '20191122-1.14.3'
+              runs {
+                  client { workingDirectory project.file('run') }
+                  server { workingDirectory project.file('run') }
+              }
+          }
+          dependencies { minecraft 'net.minecraftforge:forge:1.14.4-28.2.0' }
+          EOF
+          cat > settings.gradle <<'EOF'
+          rootProject.name = 'HomeSpawn'
+          EOF
+      - name: Port HomeSpawn APIs
+        working-directory: HomeSpawn
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/main/java/com/homespawn/HomeSpawn.java')
+          s=p.read_text()
+          s=s.replace('net.minecraft.entity.player.EntityPlayer;', 'net.minecraft.entity.player.PlayerEntity;')
+          s=s.replace('EntityPlayer player', 'PlayerEntity player')
+          s=s.replace('EntityPlayer.PERSISTED_NBT_TAG', 'PlayerEntity.PERSISTED_NBT_TAG')
+          s=s.replace('player.worldObj', 'player.world')
+          s=s.replace('player.addChatMessage(', 'player.sendMessage(')
+          s=s.replace('new TextComponentString("Sent to your home.")', 'new StringTextComponent("Sent to your home.")')
+          s=s.replace('net.minecraft.util.text.TextComponentString;', 'net.minecraft.util.text.StringTextComponent;')
+          s=s.replace('acceptedMinecraftVersions = "[1.11]"', 'acceptedMinecraftVersions = "[1.14.4]"')
+          s=s.replace('player.setPositionAndUpdate(', 'player.setPositionAndUpdate(')
+          p.write_text(s)
+          p=Path('src/main/java/com/homespawn/HomeCommand.java')
+          s=p.read_text()
+          s=s.replace('net.minecraft.entity.player.EntityPlayerMP;', 'net.minecraft.entity.player.ServerPlayerEntity;')
+          s=s.replace('net.minecraft.util.text.TextComponentString;', 'net.minecraft.util.text.StringTextComponent;')
+          s=s.replace('EntityPlayerMP', 'ServerPlayerEntity')
+          s=s.replace('TextComponentString', 'StringTextComponent')
+          s=s.replace('getCommandName()', 'getName()')
+          s=s.replace('getCommandUsage(ICommandSender sender)', 'getUsage(ICommandSource sender)')
+          s=s.replace('ICommandSender', 'ICommandSource')
+          s=s.replace('getRequiredPermissionLevel()', 'getPermissionLevel()')
+          s=s.replace('execute(MinecraftServer server, ICommandSource sender, String[] args)', 'execute(MinecraftServer server, ICommandSource sender, String[] args)')
+          s=s.replace('player.addChatMessage(new StringTextComponent(s));', 'player.sendMessage(new StringTextComponent(s));')
+          p.write_text(s)
+          PY
+      - name: Build
+        working-directory: HomeSpawn
+        run: gradle --no-daemon build --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HomeSpawn-Minecraft-1.14.4
+          path: HomeSpawn/build/libs/*.jar
+          if-no-files-found: error
