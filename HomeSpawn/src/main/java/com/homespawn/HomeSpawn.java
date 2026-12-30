@@ -8,10 +8,11 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.CompoundNBT;
 import net.minecraft.util.text.StringTextComponent;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.server.FMLServerStartingEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 @Mod("homespawn")
 public class HomeSpawn {
@@ -21,11 +22,11 @@ public class HomeSpawn {
 
     public HomeSpawn() {
         MinecraftForge.EVENT_BUS.register(this);
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::registerCommands);
     }
 
-    @SubscribeEvent
-    public void registerCommands(RegisterCommandsEvent event) {
-        HomeCommand.register(event.getDispatcher());
+    private void registerCommands(FMLServerStartingEvent event) {
+        HomeCommand.register(event.getCommandDispatcher());
     }
 
     private static CompoundNBT homes(PlayerEntity player) {
@@ -66,7 +67,6 @@ public class HomeSpawn {
         return names;
     }
 
-    // 0 = missing, 1 = another dimension, 2 = teleported
     static int goHome(PlayerEntity player, String name) {
         CompoundNBT all = homes(player);
         if (!all.contains(name)) return 0;
