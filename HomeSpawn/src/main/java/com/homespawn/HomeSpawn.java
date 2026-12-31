@@ -9,10 +9,10 @@ import net.minecraft.nbt.CompoundNBT;
 import net.minecraft.util.text.StringTextComponent;
 import net.minecraft.world.dimension.DimensionType;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.server.FMLServerStartingEvent;
 
 @Mod("homespawn")
 public class HomeSpawn {
@@ -22,11 +22,11 @@ public class HomeSpawn {
 
     public HomeSpawn() {
         MinecraftForge.EVENT_BUS.register(this);
-        MinecraftForge.EVENT_BUS.addListener(this::registerCommands);
     }
 
-    private void registerCommands(RegisterCommandsEvent event) {
-        HomeCommand.register(event.getDispatcher());
+    @SubscribeEvent
+    public void onServerStarting(FMLServerStartingEvent event) {
+        HomeCommand.register(event.getCommandDispatcher());
     }
 
     private static CompoundNBT homes(PlayerEntity player) {
