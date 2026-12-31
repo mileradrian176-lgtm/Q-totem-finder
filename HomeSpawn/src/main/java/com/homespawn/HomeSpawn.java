@@ -7,11 +7,12 @@ import java.util.List;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.CompoundNBT;
 import net.minecraft.util.text.StringTextComponent;
+import net.minecraft.world.dimension.DimensionType;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.event.server.FMLServerStartingEvent;
 
 @Mod("homespawn")
 public class HomeSpawn {
@@ -24,8 +25,8 @@ public class HomeSpawn {
         MinecraftForge.EVENT_BUS.addListener(this::registerCommands);
     }
 
-    private void registerCommands(FMLServerStartingEvent event) {
-        HomeCommand.register(event.getCommandDispatcher());
+    private void registerCommands(RegisterCommandsEvent event) {
+        HomeCommand.register(event.getDispatcher());
     }
 
     private static CompoundNBT homes(PlayerEntity player) {
@@ -39,6 +40,10 @@ public class HomeSpawn {
         return n.length() > 16 ? n.substring(0, 16) : n;
     }
 
+    private static String dimensionKey(PlayerEntity player) {
+        return DimensionType.getKey(player.world.getDimension().getType()).toString();
+    }
+
     static int setHome(PlayerEntity player, String name) {
         CompoundNBT all = homes(player);
         if (!all.contains(name) && all.keySet().size() >= MAX_HOMES) return 1;
@@ -48,7 +53,7 @@ public class HomeSpawn {
         h.putDouble("z", player.posZ);
         h.putFloat("yaw", player.rotationYaw);
         h.putFloat("pitch", player.rotationPitch);
-        h.putString("dimension", Integer.toString(player.world.getDimension().getType()));
+        h.putString("dimension", dimensionKey(player));
         all.put(name, h);
         return 0;
     }
@@ -70,7 +75,7 @@ public class HomeSpawn {
         CompoundNBT all = homes(player);
         if (!all.contains(name)) return 0;
         CompoundNBT h = all.getCompound(name);
-        if (!h.getString("dimension").equals(Integer.toString(player.world.getDimension().getType()))) return 1;
+        if (!h.getString("dimension").equals(dimensionKey(player))) return 1;
         player.fallDistance = 0;
         player.rotationYaw = h.getFloat("yaw");
         player.rotationPitch = h.getFloat("pitch");
