@@ -19,6 +19,32 @@ jobs:
           curl -fsSLo /tmp/gradle.zip https://services.gradle.org/distributions/gradle-4.9-bin.zip
           unzip -q /tmp/gradle.zip -d /tmp
           echo "/tmp/gradle-4.9/bin" >> "$GITHUB_PATH"
+      - name: Add Forge mod metadata
+        working-directory: HomeSpawn
+        run: |
+          mkdir -p src/main/resources/META-INF
+          cat > src/main/resources/META-INF/mods.toml <<'EOF'
+          modLoader="javafml"
+          loaderVersion="[28,)"
+          license="All Rights Reserved"
+          [[mods]]
+          modId="homespawn"
+          version="1.0.0"
+          displayName="HomeSpawn"
+          description='''Adds player home commands and respawn behavior.'''
+          [[dependencies.homespawn]]
+          modId="forge"
+          mandatory=true
+          versionRange="[28.2.0,)"
+          ordering="NONE"
+          side="BOTH"
+          [[dependencies.homespawn]]
+          modId="minecraft"
+          mandatory=true
+          versionRange="[1.14.4]"
+          ordering="NONE"
+          side="BOTH"
+          EOF
       - name: Configure Forge 1.14.4
         working-directory: HomeSpawn
         run: |
@@ -40,6 +66,10 @@ jobs:
               }
           }
           dependencies { minecraft 'net.minecraftforge:forge:1.14.4-28.2.0' }
+          jar {
+              from('src/main/resources')
+              exclude 'mcmod.info'
+          }
           EOF
           cat > settings.gradle <<'EOF'
           rootProject.name = 'HomeSpawn'
@@ -47,6 +77,15 @@ jobs:
       - name: Build
         working-directory: HomeSpawn
         run: gradle --no-daemon --refresh-dependencies build --stacktrace
+      - name: Verify Forge 1.14.4 mod metadata in output JAR
+        working-directory: HomeSpawn
+        run: |
+          set -euxo pipefail
+          JAR=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' | head -n 1)
+          test -n "$JAR"
+          jar tf "$JAR" | grep -Fx 'META-INF/mods.toml'
+          ! jar tf "$JAR" | grep -Fx 'mcmod.info'
+          unzip -p "$JAR" META-INF/mods.toml | grep -F 'versionRange="[1.14.4]"'
       - uses: actions/upload-artifact@v4
         with:
           name: HomeSpawn-Minecraft-1.14.4
